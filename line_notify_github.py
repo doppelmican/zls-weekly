@@ -31,6 +31,23 @@ def github(path, method="GET", data=None):
 
 
 def main():
+    if os.environ.get("EVENT_NAME") == "workflow_dispatch":
+        with urllib.request.urlopen(SITE + "issue.html?line-test=1", timeout=20) as response:
+            issue_id, number = latest(response.read().decode("utf-8"))
+        if not os.environ.get("LINE_ACCESS_TOKEN") or not os.environ.get("LINE_RECIPIENT_ID"):
+            raise ValueError("LINE secrets are missing")
+        message = f"【テスト】週刊ゾンサガ通信 第{number}号を公開しました\n{SITE}issue.html#{issue_id}"
+        data = json.dumps({"to": os.environ["LINE_RECIPIENT_ID"], "messages": [{"type": "text", "text": message}]}, ensure_ascii=False).encode("utf-8")
+        request = urllib.request.Request("https://api.line.me/v2/bot/message/push", data=data, method="POST", headers={"Authorization": "Bearer " + os.environ["LINE_ACCESS_TOKEN"], "Content-Type": "application/json", "X-Line-Retry-Key": str(uuid.uuid5(uuid.NAMESPACE_URL, SITE + "test/" + os.environ["GITHUB_RUN_ID"]))})
+        try:
+            with urllib.request.urlopen(request, timeout=20):
+                print("LINE accepted the test notification.")
+        except urllib.error.HTTPError as error:
+            if error.code == 409 and error.headers.get("x-line-accepted-request-id"):
+                print("LINE already accepted this test notification.")
+                return
+            raise RuntimeError(f"LINE returned HTTP {error.code}") from None
+        return
     before = os.environ["BEFORE"]
     sha = os.environ["GITHUB_SHA"]
     if not re.fullmatch(r"[0-9a-f]{40}", before) or before == "0" * 40:
