@@ -7,13 +7,15 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 SITE = "https://doppelmican.github.io/zls-weekly/"
 REPO = os.environ.get("GITHUB_REPOSITORY", "doppelmican/zls-weekly")
 API = "https://api.github.com/repos/" + REPO
 
 
-def latest(page):
+def latest_details(page):
     match = re.search(r"window\.__DIGESTS__\s*=\s*(\[.*?\]);\s*\n", page, re.S)
     if not match:
         raise ValueError("Issue data missing")
@@ -21,7 +23,12 @@ def latest(page):
     issues.sort(key=lambda d: str(d.get("rangeTo", "")), reverse=True)
     if not issues or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", issues[0].get("id", "")):
         raise ValueError("Invalid latest issue")
-    return issues[0]["id"], len(issues)
+    return issues[0]["id"], len(issues), issues[0].get("createdAt", "")
+
+
+def latest(page):
+    issue_id, number, _ = latest_details(page)
+    return issue_id, number
 
 
 def github(path, method="GET", data=None):
@@ -48,20 +55,18 @@ def main():
                 return
             raise RuntimeError(f"LINE returned HTTP {error.code}") from None
         return
-    before = os.environ["BEFORE"]
     sha = os.environ["GITHUB_SHA"]
-    if not re.fullmatch(r"[0-9a-f]{40}", before) or before == "0" * 40:
-        raise ValueError("Missing prior revision; refusing to notify")
-    previous = subprocess.check_output(["git", "show", before + ":issue.html"], text=True, encoding="utf-8")
+    if os.environ.get("EVENT_NAME") != "schedule":
+        raise ValueError("Unsupported event")
     current = subprocess.check_output(["git", "show", sha + ":issue.html"], text=True, encoding="utf-8")
-    old_id, _ = latest(previous)
-    issue_id, number = latest(current)
-    if issue_id <= old_id:
-        print("No new latest issue; no notification.")
+    issue_id, number, created_at = latest_details(current)
+    now = datetime.now(ZoneInfo("Asia/Tokyo"))
+    if now.weekday() != 4 or not isinstance(created_at, str) or created_at[:10] != now.date().isoformat():
+        print("No issue created today; no notification.")
         return
     if not os.environ.get("LINE_ACCESS_TOKEN") or not os.environ.get("LINE_RECIPIENT_ID"):
         raise ValueError("LINE secrets are missing")
-    for attempt in range(60):
+    for attempt in range(1):
         # A subsequent publication supersedes this event.
         head = github("/commits/main")["sha"]
         head_page = subprocess.check_output(["git", "show", sha + ":issue.html"], text=True, encoding="utf-8")
@@ -80,9 +85,9 @@ def main():
                 break
         except (urllib.error.URLError, TimeoutError, ValueError, KeyError):
             pass
-        time.sleep(8)
     else:
-        raise RuntimeError("GitHub Pages did not show the expected issue")
+        print("Latest issue is not yet published; no notification.")
+        return
     # Create a permanent per-issue reservation before sending. A failed or
     # interrupted send requires human review; never automatically resend it.
     ref = "refs/tags/line-notified-" + issue_id

@@ -1,9 +1,8 @@
 name: LINE new issue notification
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: [issue.html]
+  schedule:
+    - cron: '0 11 * * 5'
 permissions:
   contents: write
 concurrency:
@@ -20,7 +19,6 @@ jobs:
       - name: Check published issue and notify
         env:
           GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
           EVENT_NAME: ${{ github.event_name }}
           LINE_ACCESS_TOKEN: ${{ secrets.LINE_ACCESS_TOKEN }}
           LINE_RECIPIENT_ID: ${{ secrets.LINE_RECIPIENT_ID }}
