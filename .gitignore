@@ -12,3 +12,5 @@
 !.github/workflows/
 !.github/workflows/line-notify.yml
 !line_notify_github.py
+!check_post.py
+!render.py

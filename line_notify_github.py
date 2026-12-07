@@ -3,19 +3,19 @@ import json
 import os
 import re
 import subprocess
-import time
 import urllib.error
 import urllib.request
 import uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
+from check_post import LIMIT, intent_link, weight
 
 SITE = "https://doppelmican.github.io/zls-weekly/"
 REPO = os.environ.get("GITHUB_REPOSITORY", "doppelmican/zls-weekly")
 API = "https://api.github.com/repos/" + REPO
 
 
-def latest_details(page):
+def latest_issue(page):
     match = re.search(r"window\.__DIGESTS__\s*=\s*(\[.*?\]);\s*\n", page, re.S)
     if not match:
         raise ValueError("Issue data missing")
@@ -23,7 +23,28 @@ def latest_details(page):
     issues.sort(key=lambda d: str(d.get("rangeTo", "")), reverse=True)
     if not issues or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", issues[0].get("id", "")):
         raise ValueError("Invalid latest issue")
-    return issues[0]["id"], len(issues), issues[0].get("createdAt", "")
+    return issues[0], len(issues)
+
+
+def latest_details(page):
+    issue, number = latest_issue(page)
+    return issue["id"], number, issue.get("createdAt", "")
+
+
+def notification_text(page, test=False):
+    issue, number = latest_issue(page)
+    post = issue.get("xPost")
+    if not isinstance(post, str) or not post.strip():
+        raise ValueError("Latest issue has no published X post; notification not sent")
+    post = post.strip()
+    message = f"{'【テスト】' if test else ''}週刊ゾンサガ通信 第{number}号を公開しました\n{SITE}issue.html#{issue['id']}\n\n▼ X 投稿文\n{post}\n\n"
+    if weight(post) <= LIMIT:
+        message += "▼ X に投稿する（確認してポストを押してください）\n" + intent_link(post)
+    else:
+        message += f"※ Xの文字数上限を超えているため、投稿画面リンクは付けていません（{weight(post)} / {LIMIT}）。"
+    if len(message.encode("utf-16-le")) // 2 > 5000:
+        raise ValueError("LINE notification exceeds 5000 UTF-16 code units")
+    return message
 
 
 def latest(page):
@@ -40,10 +61,10 @@ def github(path, method="GET", data=None):
 def main():
     if os.environ.get("EVENT_NAME") == "workflow_dispatch":
         with urllib.request.urlopen(SITE + "issue.html?line-test=1", timeout=20) as response:
-            issue_id, number = latest(response.read().decode("utf-8"))
+            published = response.read().decode("utf-8")
+        message = notification_text(published, test=True)
         if not os.environ.get("LINE_ACCESS_TOKEN") or not os.environ.get("LINE_RECIPIENT_ID"):
             raise ValueError("LINE secrets are missing")
-        message = f"【テスト】週刊ゾンサガ通信 第{number}号を公開しました\n{SITE}issue.html#{issue_id}"
         data = json.dumps({"to": os.environ["LINE_RECIPIENT_ID"], "messages": [{"type": "text", "text": message}]}, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request("https://api.line.me/v2/bot/message/push", data=data, method="POST", headers={"Authorization": "Bearer " + os.environ["LINE_ACCESS_TOKEN"], "Content-Type": "application/json", "X-Line-Retry-Key": str(uuid.uuid5(uuid.NAMESPACE_URL, SITE + "test/" + os.environ["GITHUB_RUN_ID"]))})
         try:
@@ -88,6 +109,7 @@ def main():
     else:
         print("Latest issue is not yet published; no notification.")
         return
+    message = notification_text(published)
     # Create a permanent per-issue reservation before sending. A failed or
     # interrupted send requires human review; never automatically resend it.
     ref = "refs/tags/line-notified-" + issue_id
@@ -102,7 +124,6 @@ def main():
             print("Already reserved; refusing duplicate send.")
             return
         raise
-    message = f"週刊ゾンサガ通信 第{number}号を公開しました\n{SITE}issue.html#{issue_id}"
     data = json.dumps({"to": os.environ["LINE_RECIPIENT_ID"], "messages": [{"type": "text", "text": message}]}, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request("https://api.line.me/v2/bot/message/push", data=data, method="POST", headers={"Authorization": "Bearer " + os.environ["LINE_ACCESS_TOKEN"], "Content-Type": "application/json", "X-Line-Retry-Key": str(uuid.uuid5(uuid.NAMESPACE_URL, SITE + issue_id))})
     try:
