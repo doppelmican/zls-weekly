@@ -1,0 +1,25 @@
+name: LINE new issue notification
+on:
+  push:
+    branches: [main]
+    paths: [issue.html]
+permissions:
+  contents: write
+concurrency:
+  group: zls-line-notification
+  cancel-in-progress: false
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check published issue and notify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          LINE_ACCESS_TOKEN: ${{ secrets.LINE_ACCESS_TOKEN }}
+          LINE_RECIPIENT_ID: ${{ secrets.LINE_RECIPIENT_ID }}
+        run: python3 line_notify_github.py

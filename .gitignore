@@ -8,3 +8,7 @@
 !guide.html
 !og.png
 !.nojekyll
+!.github/
+!.github/workflows/
+!.github/workflows/line-notify.yml
+!line_notify_github.py
