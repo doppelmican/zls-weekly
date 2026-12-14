@@ -2,7 +2,7 @@ name: LINE new issue notification
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 11 * * 5'
+    - cron: '5 11 * * 5' # 金曜20:05（日本時間）
 permissions:
   contents: write
 concurrency:
