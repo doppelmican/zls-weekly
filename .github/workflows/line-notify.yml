@@ -1,6 +1,11 @@
 name: LINE new issue notification
 on:
   workflow_dispatch:
+    inputs:
+      issue_date:
+        description: 'YYYY-MM-DD of the latest published issue to send. Leave empty for a test.'
+        required: false
+        type: string
   schedule:
     - cron: '5 11 * * 5' # 金曜20:05（日本時間）
 permissions:
@@ -20,6 +25,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
+          ISSUE_DATE: ${{ inputs.issue_date }}
           LINE_ACCESS_TOKEN: ${{ secrets.LINE_ACCESS_TOKEN }}
           LINE_RECIPIENT_ID: ${{ secrets.LINE_RECIPIENT_ID }}
         run: python3 line_notify_github.py

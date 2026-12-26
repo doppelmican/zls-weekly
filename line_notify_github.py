@@ -6,7 +6,7 @@ import subprocess
 import urllib.error
 import urllib.request
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from check_post import LIMIT, intent_link, weight
 
@@ -58,8 +58,18 @@ def github(path, method="GET", data=None):
         return json.load(response)
 
 
+def scheduled_issue_date(now):
+    if now.weekday() == 4:
+        return now.date().isoformat()
+    if now.weekday() == 5 and now.hour < 12:
+        return (now.date() - timedelta(days=1)).isoformat()
+    return None
+
+
 def main():
-    if os.environ.get("EVENT_NAME") == "workflow_dispatch":
+    event = os.environ.get("EVENT_NAME")
+    requested_date = os.environ.get("ISSUE_DATE", "").strip()
+    if event == "workflow_dispatch" and not requested_date:
         with urllib.request.urlopen(SITE + "issue.html?line-test=1", timeout=20) as response:
             published = response.read().decode("utf-8")
         message = notification_text(published, test=True)
@@ -77,13 +87,16 @@ def main():
             raise RuntimeError(f"LINE returned HTTP {error.code}") from None
         return
     sha = os.environ["GITHUB_SHA"]
-    if os.environ.get("EVENT_NAME") != "schedule":
+    if event not in {"schedule", "workflow_dispatch"}:
         raise ValueError("Unsupported event")
     current = subprocess.check_output(["git", "show", sha + ":issue.html"], text=True, encoding="utf-8")
     issue_id, number, created_at = latest_details(current)
     now = datetime.now(ZoneInfo("Asia/Tokyo"))
-    if now.weekday() != 4 or not isinstance(created_at, str) or created_at[:10] != now.date().isoformat():
-        print("No issue created today; no notification.")
+    target_date = scheduled_issue_date(now) if event == "schedule" else requested_date
+    if target_date is None or issue_id != target_date or not isinstance(created_at, str) or created_at[:10] != target_date:
+        if event == "workflow_dispatch":
+            raise ValueError("Requested date does not match the latest issue; notification not sent")
+        print("No eligible Friday issue in the delivery window; no notification.")
         return
     if not os.environ.get("LINE_ACCESS_TOKEN") or not os.environ.get("LINE_RECIPIENT_ID"):
         raise ValueError("LINE secrets are missing")
